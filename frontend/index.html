@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI素材自動MV編集システム</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>🎬 AI素材自動MV編集システム</h1>
+  <p class="sub">素材と楽曲をアップロードするだけで、楽曲に同期したMVを自動生成します</p>
+</header>
+
+<main>
+  <!-- STEP 1: 楽曲 -->
+  <section class="card" id="music-card">
+    <h2><span class="step">1</span> 楽曲をアップロード</h2>
+    <div class="dropzone" id="music-drop">
+      <p>ここにドラッグ&ドロップ、またはクリックして選択</p>
+      <p class="hint">MP3 / WAV / M4A</p>
+      <input type="file" id="music-input" accept=".mp3,.wav,.m4a,audio/*" hidden>
+    </div>
+    <div id="music-info" class="music-info hidden"></div>
+  </section>
+
+  <!-- STEP 2: 素材 -->
+  <section class="card" id="assets-card">
+    <h2><span class="step">2</span> 動画・画像素材をアップロード</h2>
+    <div class="dropzone" id="assets-drop">
+      <p>複数ファイルをまとめてドロップできます</p>
+      <p class="hint">MP4 / MOV / WebM / PNG / JPG / WebP</p>
+      <input type="file" id="assets-input" accept=".mp4,.mov,.webm,.png,.jpg,.jpeg,.webp,video/*,image/*" multiple hidden>
+    </div>
+    <div id="assets-grid" class="assets-grid"></div>
+  </section>
+
+  <!-- STEP 3: 設定 -->
+  <section class="card" id="settings-card">
+    <h2><span class="step">3</span> 出力設定</h2>
+    <div class="settings-grid">
+      <label>編集スタイル
+        <select id="style-select"></select>
+      </label>
+      <label>アスペクト比
+        <select id="aspect-select">
+          <option value="16:9">16:9(横・YouTube)</option>
+          <option value="9:16">9:16(縦・ショート)</option>
+          <option value="1:1">1:1(スクエア)</option>
+        </select>
+      </label>
+      <label>解像度
+        <select id="resolution-select"></select>
+      </label>
+      <label>フレームレート
+        <select id="fps-select">
+          <option value="24">24 fps</option>
+          <option value="30" selected>30 fps</option>
+          <option value="60">60 fps</option>
+        </select>
+      </label>
+    </div>
+  </section>
+
+  <!-- STEP 4: 生成 -->
+  <section class="card" id="generate-card">
+    <h2><span class="step">4</span> MVを生成</h2>
+    <div class="generate-buttons">
+      <button id="preview-btn" class="btn secondary">プレビュー生成(低解像度・高速)</button>
+      <button id="final-btn" class="btn primary">本番レンダリング(高画質MP4)</button>
+    </div>
+    <div id="progress-area" class="hidden">
+      <div class="progress-bar"><div id="progress-fill"></div></div>
+      <p id="progress-message"></p>
+    </div>
+    <div id="result-area" class="hidden">
+      <video id="result-video" controls></video>
+      <div class="result-links">
+        <a id="download-link" class="btn primary" download>MP4をダウンロード</a>
+        <button id="timeline-btn" class="btn secondary">タイムラインJSONを表示</button>
+      </div>
+      <pre id="timeline-json" class="hidden"></pre>
+    </div>
+    <p id="error-message" class="error hidden"></p>
+  </section>
+</main>
+
+<footer>
+  <button id="new-project-btn" class="btn ghost">新規プロジェクトを開始</button>
+  <span id="project-label"></span>
+</footer>
+
+<script src="/app.js"></script>
+</body>
+</html>
