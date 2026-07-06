@@ -94,6 +94,32 @@ select {
   border-radius: 8px; padding: 8px 10px; font-size: 0.9rem;
 }
 
+.transition-fieldset {
+  margin-top: 16px; padding: 12px 14px 14px;
+  border: 1px solid var(--card-border); border-radius: 10px;
+  background: #12141c;
+}
+.transition-fieldset legend {
+  padding: 0 6px; font-size: 0.82rem; color: var(--muted);
+}
+.transition-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 4px 0; font-size: 0.9rem;
+}
+.transition-row .radio {
+  display: inline-flex; align-items: center; gap: 6px;
+  color: var(--text); cursor: pointer; user-select: none;
+}
+.transition-row input[type="radio"] { accent-color: var(--accent); }
+.transition-row input[type="number"] {
+  width: 72px; background: #0b0d12; color: var(--text);
+  border: 1px solid var(--card-border); border-radius: 6px;
+  padding: 4px 8px; font-size: 0.9rem;
+}
+.transition-row input[type="number"]:disabled { opacity: 0.45; }
+.transition-row .unit { color: var(--muted); font-size: 0.85rem; }
+.transition-row .hint-inline { color: var(--muted); font-size: 0.82rem; }
+
 .generate-buttons { display: flex; gap: 12px; flex-wrap: wrap; }
 .btn {
   border: none; border-radius: 10px; padding: 12px 20px; font-size: 0.92rem;

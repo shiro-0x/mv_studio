@@ -73,6 +73,8 @@ class SettingsUpdate(BaseModel):
     aspect: str | None = None
     resolution: str | None = None
     fps: int | None = None
+    transition_mode: str | None = None
+    transition_seconds: float | None = None
 
 
 class GenerateRequest(BaseModel):
@@ -84,7 +86,14 @@ class GenerateRequest(BaseModel):
 
 @app.get("/api/styles")
 def get_styles() -> list[dict]:
-    return [{"key": k, "label": v["label"]} for k, v in STYLE_PRESETS.items()]
+    return [
+        {
+            "key": k,
+            "label": v["label"],
+            "fade_seconds": v.get("fade_seconds", 0.0),
+        }
+        for k, v in STYLE_PRESETS.items()
+    ]
 
 
 # ---------------------------------------------------------------- projects
@@ -247,6 +256,14 @@ def update_settings(project_id: str, body: SettingsUpdate) -> dict:
         if body.fps not in (24, 30, 60):
             raise HTTPException(400, "fps は 24 / 30 / 60 のいずれかを指定してください")
         settings["fps"] = body.fps
+    if body.transition_mode is not None:
+        if body.transition_mode not in ("auto", "off", "custom"):
+            raise HTTPException(400, "transition_mode は auto / off / custom のいずれかを指定してください")
+        settings["transition_mode"] = body.transition_mode
+    if body.transition_seconds is not None:
+        if body.transition_seconds < 0 or body.transition_seconds > 2.0:
+            raise HTTPException(400, "transition_seconds は 0.0 〜 2.0 の範囲で指定してください")
+        settings["transition_seconds"] = float(body.transition_seconds)
     store.save_project(project)
     return settings
 
@@ -267,11 +284,14 @@ def generate(project_id: str, body: GenerateRequest) -> dict:
 
     paths = store.project_paths(project_id)
     width, height = _resolve_resolution(project["settings"])
+    ps = project["settings"]
     settings = {
-        "style": project["settings"].get("style", "chill"),
+        "style": ps.get("style", "chill"),
         "width": width,
         "height": height,
-        "fps": project["settings"].get("fps", DEFAULT_FPS),
+        "fps": ps.get("fps", DEFAULT_FPS),
+        "transition_mode": ps.get("transition_mode", "auto"),
+        "transition_seconds": ps.get("transition_seconds"),
     }
     music = project["music"]
     assets = list(project["assets"])
