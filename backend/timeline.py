@@ -5,6 +5,7 @@
 - スコアリングで素材を選び、同一素材の連続使用を防ぐ
 - 短い素材は必要な長さまでループさせる
 - 最後は暗転フェードで楽曲終了と同時に終わる
+- クリップ間のクロスフェード(xfade)をスタイル別秒数で自動挿入する
 """
 from __future__ import annotations
 
@@ -13,39 +14,50 @@ import random
 from .config import FADE_OUT_SECONDS
 
 # 編集スタイルごとの、エネルギー帯域別カット長(秒)の範囲
+# fade_seconds: クリップ間のクロスフェード秒数(スタイル別の自動既定値)
 STYLE_PRESETS: dict[str, dict] = {
     "chill": {
         "label": "チル",
         "cuts": {"low": (5.0, 10.0), "mid": (4.0, 8.0), "high": (3.0, 6.0)},
+        "fade_seconds": 0.5,
     },
     "lofi": {
         "label": "LOFI",
         "cuts": {"low": (4.0, 9.0), "mid": (3.5, 7.0), "high": (3.0, 6.0)},
+        "fade_seconds": 0.5,
     },
     "anime": {
         "label": "アニメMV",
         "cuts": {"low": (2.0, 5.0), "mid": (1.5, 4.0), "high": (1.0, 2.5)},
+        "fade_seconds": 0.2,
     },
     "edm": {
         "label": "EDM",
         "cuts": {"low": (1.5, 4.0), "mid": (1.0, 2.5), "high": (0.5, 1.5)},
+        "fade_seconds": 0.0,
     },
     "cinematic": {
         "label": "シネマティック",
         "cuts": {"low": (4.0, 8.0), "mid": (3.0, 7.0), "high": (3.0, 6.0)},
+        "fade_seconds": 1.0,
     },
     "fast_cut": {
         "label": "激しいカット割り",
         "cuts": {"low": (1.0, 3.0), "mid": (0.7, 2.0), "high": (0.5, 1.2)},
+        "fade_seconds": 0.0,
     },
     "slow_tempo": {
         "label": "スローテンポ",
         "cuts": {"low": (5.0, 10.0), "mid": (4.0, 9.0), "high": (4.0, 8.0)},
+        "fade_seconds": 1.5,
     },
 }
 DEFAULT_STYLE = "chill"
 
 MIN_CLIP_SECONDS = 0.4
+
+# ユーザー指定のフェード秒数の最大値(秒)。過度に長い xfade はタイムラインが破綻するため。
+MAX_USER_FADE_SECONDS = 2.0
 
 # タグとエネルギー帯域の対応(スコアリング用)
 HIGH_ENERGY_TAGS = {"盛り上がり", "ダンス", "高エネルギー", "激しい", "動きが大きい"}
@@ -149,13 +161,37 @@ def _plan_source(asset: dict, cut_len: float, rng: random.Random) -> dict:
     }
 
 
+def _resolve_fade_seconds(settings: dict, style: dict) -> float:
+    """settings と style から、このプロジェクトで使うフェード秒数を解決する。
+
+    優先度:
+      1. settings["transition_mode"] == "off"  -> 0.0
+      2. settings["transition_mode"] == "custom" -> settings["transition_seconds"](クランプ)
+      3. settings["transition_mode"] == "auto"(または未設定) -> style["fade_seconds"]
+    """
+    mode = settings.get("transition_mode", "auto")
+    if mode == "off":
+        return 0.0
+    if mode == "custom":
+        sec = settings.get("transition_seconds")
+        if sec is None:
+            return float(style["fade_seconds"])
+        try:
+            sec = float(sec)
+        except (TypeError, ValueError):
+            return float(style["fade_seconds"])
+        return max(0.0, min(sec, MAX_USER_FADE_SECONDS))
+    # auto / 未知の値
+    return float(style["fade_seconds"])
+
+
 def generate_timeline(music: dict, assets: list[dict], settings: dict,
                       seed: int | None = None) -> dict:
     """タイムライン JSON を生成する。
 
     music: audio_analysis.analyze_music() の結果
     assets: store のアセット一覧(id / kind / duration / tags)
-    settings: style / width / height / fps
+    settings: style / width / height / fps / transition_mode / transition_seconds
     """
     if not assets:
         raise ValueError("素材が 1 つもアップロードされていません")
@@ -170,12 +206,14 @@ def generate_timeline(music: dict, assets: list[dict], settings: dict,
 
     fade_dur = min(FADE_OUT_SECONDS, max(duration * 0.25, 1.0))
     fade_start = max(duration - fade_dur, 0.0)
+    transition_seconds = _resolve_fade_seconds(settings, style)
 
     clips: list[dict] = []
     recent_ids: list[str] = []
     use_counts: dict[str, int] = {}
     cursor = 0.0
 
+    # 1パス目: クリップの素材・尺を既存ロジックで決める(start は一旦 0 から積算)
     while cursor < duration - 1e-6:
         section = _section_at(sections, cursor)
         band = _band(section["energy"])
@@ -198,8 +236,9 @@ def generate_timeline(music: dict, assets: list[dict], settings: dict,
 
         clips.append({
             "asset_id": asset["id"],
-            "start": round(cursor, 3),
-            "end": round(cursor + cut_len, 3),
+            "start": 0.0,            # 後で一括して再計算する
+            "end": 0.0,
+            "cut_len": round(cut_len, 3),
             "section": section["type"],
             **source,
         })
@@ -209,12 +248,36 @@ def generate_timeline(music: dict, assets: list[dict], settings: dict,
         del recent_ids[len(RECENT_PENALTY):]
         cursor += cut_len
 
-    # 丸め誤差の補正: 最後のクリップを楽曲終端ちょうどに合わせる
-    last = clips[-1]
-    delta = round(duration - last["end"], 3)
-    if delta != 0:
-        last["end"] = round(duration, 3)
-        last["source_end"] = round(last["source_end"] + delta, 3)
+    # 2パス目: クリップの start/end を整列させる。
+    # - クリップ 0 は start=0 から始まり、自分の cut_len ぶん続く
+    # - クリップ i (i >= 1) は「前クリップの end - fade」から始まり、自分の cut_len ぶん続く
+    # - 最後のクリップの end は music_duration ちょうどに丸める
+    # これで xfade 連鎖後の最終出力尺が music_duration と一致する。
+    n = len(clips)
+    current = 0.0
+    for i, c in enumerate(clips):
+        if i < n - 1:
+            c["start"] = round(current, 3)
+            c["end"] = round(current + c["cut_len"], 3)
+            current = c["end"] - transition_seconds  # 次クリップの start
+        else:
+            c["start"] = round(current, 3)
+            c["end"] = round(duration, 3)
+            # 素材 source_end も尺変更に追従させる
+            actual_cut = c["end"] - c["start"]
+            source_delta = round(actual_cut - c["cut_len"], 3)
+            if source_delta != 0:
+                c["source_end"] = round(c["source_end"] + source_delta, 3)
+        # 内部用 cut_len は出力 JSON には載せない
+        c.pop("cut_len", None)
+
+    # 3パス目: クリップ間のトランジションメタ(最後のクリップ以外)を付与
+    if transition_seconds > 0.0 and n > 1:
+        for i in range(n - 1):
+            clips[i]["transition"] = {
+                "type": "xfade",
+                "duration": round(transition_seconds, 3),
+            }
 
     return {
         "music_duration": round(duration, 3),
@@ -222,6 +285,7 @@ def generate_timeline(music: dict, assets: list[dict], settings: dict,
         "resolution": f"{settings['width']}x{settings['height']}",
         "fps": settings.get("fps", 30),
         "bpm": music.get("bpm"),
+        "transition_seconds": round(transition_seconds, 3),
         "clips": clips,
         "ending": {
             "fade_to_black_start": round(fade_start, 3),

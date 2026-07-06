@@ -44,7 +44,13 @@ def create_project(name: str = "") -> dict:
         "created_at": time.time(),
         "music": None,      # {filename, path, analysis}
         "assets": [],       # [{id, filename, path, kind, duration, width, height, tags, thumb}]
-        "settings": {"style": "chill", "aspect": "16:9", "fps": 30},
+        "settings": {
+            "style": "chill",
+            "aspect": "16:9",
+            "fps": 30,
+            "transition_mode": "auto",   # "auto" | "off" | "custom"
+            "transition_seconds": None,  # custom 時の秒数(None ならスタイル既定)
+        },
     }
     save_project(project)
     return project

@@ -8,6 +8,9 @@ const RESOLUTIONS = {
   "1:1": ["1080x1080", "720x720"],
 };
 
+// 編集スタイルごとのフェード秒数(/api/styles から取得してキャッシュ)
+let STYLE_FADE_SECONDS = {};
+
 let projectId = null;
 let pollTimer = null;
 let lastQuality = null;
@@ -71,6 +74,7 @@ function renderProject(p) {
   updateResolutionOptions();
   if (s.resolution) $("resolution-select").value = s.resolution;
   if (s.fps) $("fps-select").value = String(s.fps);
+  applyTransitionUI(s);
 }
 
 /* ---------------- 楽曲 ---------------- */
@@ -180,12 +184,15 @@ function renderAssets(assets) {
 async function loadStyles() {
   const styles = await api("/api/styles");
   const sel = $("style-select");
+  sel.innerHTML = "";
   styles.forEach((s) => {
     const opt = document.createElement("option");
     opt.value = s.key;
     opt.textContent = s.label;
     sel.appendChild(opt);
+    STYLE_FADE_SECONDS[s.key] = s.fade_seconds ?? 0.0;
   });
+  updateAutoFadeHint();
 }
 
 function updateResolutionOptions() {
@@ -201,16 +208,49 @@ function updateResolutionOptions() {
 }
 
 async function pushSettings() {
+  const mode = currentTransitionMode();
+  const body = {
+    style: $("style-select").value,
+    aspect: $("aspect-select").value,
+    resolution: $("resolution-select").value,
+    fps: parseInt($("fps-select").value, 10),
+    transition_mode: mode,
+  };
+  if (mode === "custom") {
+    body.transition_seconds = parseFloat($("transition-seconds").value);
+  }
   await api(`/api/projects/${projectId}/settings`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      style: $("style-select").value,
-      aspect: $("aspect-select").value,
-      resolution: $("resolution-select").value,
-      fps: parseInt($("fps-select").value, 10),
-    }),
+    body: JSON.stringify(body),
   });
+}
+
+/* ---------------- トランジション(xfade) ---------------- */
+
+function currentTransitionMode() {
+  const r = document.querySelector('input[name="transition-mode"]:checked');
+  return r ? r.value : "auto";
+}
+
+function updateAutoFadeHint() {
+  const style = $("style-select").value;
+  const sec = STYLE_FADE_SECONDS[style] ?? 0.0;
+  const label = sec > 0 ? `${sec.toFixed(1)}秒` : "フェードなし";
+  $("transition-auto-hint").textContent = `→ ${style}: ${label}`;
+}
+
+function applyTransitionUI(settings) {
+  const mode = settings.transition_mode || "auto";
+  const r = document.querySelector(`input[name="transition-mode"][value="${mode}"]`);
+  if (r) r.checked = true;
+  const sec = settings.transition_seconds;
+  if (typeof sec === "number") {
+    $("transition-seconds").value = String(sec);
+  }
+  // custom のときだけ数値入力を有効化
+  $("transition-seconds").disabled = mode !== "custom";
+  updateAutoFadeHint();
 }
 
 /* ---------------- 生成 ---------------- */
@@ -299,6 +339,12 @@ window.addEventListener("DOMContentLoaded", async () => {
   bindDropzone("assets-drop", "assets-input", (files) => uploadAssets(files));
 
   $("aspect-select").addEventListener("change", updateResolutionOptions);
+  $("style-select").addEventListener("change", updateAutoFadeHint);
+  document.querySelectorAll('input[name="transition-mode"]').forEach((r) => {
+    r.addEventListener("change", () => {
+      $("transition-seconds").disabled = currentTransitionMode() !== "custom";
+    });
+  });
   $("preview-btn").addEventListener("click", () => generate("preview"));
   $("final-btn").addEventListener("click", () => generate("final"));
   $("timeline-btn").addEventListener("click", () =>
